@@ -1,6 +1,6 @@
 <!-- src/components/ParcelMap.vue -->
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { nextTick, onMounted, onUnmounted, ref } from 'vue'
 import Map from 'ol/Map'
 import View from 'ol/View'
 import TileLayer from 'ol/layer/Tile'
@@ -9,16 +9,74 @@ import OSM from 'ol/source/OSM'
 import VectorSource from 'ol/source/Vector'
 import { fromLonLat } from 'ol/proj'
 import 'ol/ol.css'
-import { Stroke, Style } from 'ol/style'
-import { all as allStrategy } from 'ol/loadingstrategy'
-import { GeoJSON } from 'ol/format'
+import { Stroke, Fill, Style } from 'ol/style'
+import { all as allStrategy, bbox as bboxStrategy } from 'ol/loadingstrategy'
+import { GeoJSON, WFS } from 'ol/format'
+import GML32 from 'ol/format/GML32'
+import Feature from 'ol/Feature'
+import { equalTo } from 'ol/format/filter'
+import Overlay from 'ol/Overlay'
+import { getCenter } from 'ol/extent'
+import type { Coordinate } from 'ol/coordinate'
+import ParcelSearchBar from './ParcelSearchBar.vue'
+import ParcelPopUpDetails from './ParcelPopUpDetails.vue'
+
+// SPACIAL DATA SOURCE ATTRIBUTIONS:
+const alkisAttribution =
+  '© GeoBasis-DE/LVermGeo SH/' +
+  '<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>'
+
+const bkgAttribution =
+  '© BKG (2026) ' +
+  '<a href="https://www.govdata.de/dl-de/by-2-0" target="_blank" rel="noopener noreferrer">dl-de/by-2-0</a>' +
+  ', <a href="https://sg.geodatenzentrum.de/web_public/gdz/datenquellen/datenquellen_vg_nuts.pdf" target="_blank" rel="noopener noreferrer">Datenquellen</a>'
 
 const mapContainer = ref<HTMLElement | null>(null)
 let mapInstance: Map | null = null
 
-const parcelVectorSource = new VectorSource()
+const popupElement = ref<HTMLElement | null>(null)
+let popupOverlay: Overlay | null = null
+let selectionVersion = 0
 
-onMounted(async () => {
+let parcelVectorSource: VectorSource
+const searchQuery = ref('')
+const searchStatus = ref('')
+const selectedParcelProps = ref<Record<string, unknown> | null>(null)
+
+const MIN_PARCEL_ZOOM = 14
+const PARCEL_IDENTIFIER_PROPERTY = 'ave:flstkennz'
+
+const highlightSource = new VectorSource({
+  attributions: alkisAttribution,
+})
+
+const highlightLayer = new VectorLayer({
+  source: highlightSource,
+  style: new Style({
+    stroke: new Stroke({
+      color: '#f97316',
+      width: 4,
+    }),
+    fill: new Fill({
+      color: 'rgba(249, 115, 22, 0.35)',
+    }),
+  }),
+})
+
+const gmlFormat = new GML32({
+  featureNS: 'http://repository.gdi-de.org/schemas/adv/produkt/alkis-vereinfacht/2.0',
+  featureType: 'Flurstueck',
+})
+
+const wfsFormat = new WFS({
+  version: '2.0.0',
+  gmlFormat,
+})
+
+const isSearching = ref(false)
+let searchController: AbortController | null = null
+
+onMounted(() => {
   if (!mapContainer.value) {
     return
   }
@@ -26,12 +84,61 @@ onMounted(async () => {
   // MASTER PARCEL-MAP PROCESSING:
   const parcelMapView = new View({
     center: fromLonLat([10.1228, 54.2233]), // SH centrally displayed in MapView
-    zoom: 7.6,
+    zoom: 7.4,
   })
 
-  // MY PARCEL LAYER:
+  // MY PARCEL LAYER (WFS ave:Flurstueck):
+  parcelVectorSource = new VectorSource({
+    attributions: alkisAttribution,
+    strategy: bboxStrategy,
+    loader: (extent, _resolution, projection, success, failure) => {
+      if (
+        parcelMapView.getZoom() !== undefined &&
+        (parcelMapView.getZoom() ?? 0) <= MIN_PARCEL_ZOOM
+      ) {
+        success?.([])
+        return
+      }
+
+      const [minX, minY, maxX, maxY] = extent
+      const url =
+        '/gdi-sh-alkis/WFS_SH_ALKIS_VWG_OpenGBD' +
+        '?service=WFS&version=2.0.0&request=GetFeature' +
+        '&typeNames=ave:Flurstueck' +
+        '&srsName=urn:ogc:def:crs:EPSG::3857' +
+        `&bbox=${minX},${minY},${maxX},${maxY},urn:ogc:def:crs:EPSG::3857`
+
+      fetch(url)
+        .then(readWfsResponse)
+        .then((document) => {
+          const features: Feature[] = wfsFormat.readFeatures(document, {
+            dataProjection: 'EPSG:3857',
+            featureProjection: projection,
+          })
+
+          parcelVectorSource.addFeatures(features)
+          success?.(features)
+        })
+        .catch((err) => {
+          console.error('Parcel WFS err:', err)
+          parcelVectorSource.removeLoadedExtent(extent)
+          failure?.()
+        })
+    },
+  })
+
   const parcelLayer = new VectorLayer({
     source: parcelVectorSource,
+    minZoom: MIN_PARCEL_ZOOM,
+    style: new Style({
+      stroke: new Stroke({
+        color: '#1d4ed8',
+        width: 1.5,
+      }),
+      fill: new Fill({
+        color: 'rgba(29, 78, 216, 0.08)',
+      }),
+    }),
   })
 
   const baseLayer = new TileLayer({
@@ -40,6 +147,7 @@ onMounted(async () => {
 
   // SCHLESWIG HOLSTEIN BORDER PROCESSING:
   const wfsSource = new VectorSource({
+    attributions: bkgAttribution,
     format: new GeoJSON({
       dataProjection: 'EPSG:3857',
       featureProjection: 'EPSG:3857',
@@ -59,7 +167,7 @@ onMounted(async () => {
     source: wfsSource,
     style: new Style({
       stroke: new Stroke({
-        color: '#b863e3',
+        color: '#b91c1c',
         width: 2.5,
         lineDash: [8, 4],
       }),
@@ -69,12 +177,194 @@ onMounted(async () => {
   // MAP FINALIZED
   mapInstance = new Map({
     target: mapContainer.value,
-    layers: [baseLayer, schleswigHolsteinLayer, parcelLayer],
+    layers: [baseLayer, schleswigHolsteinLayer, parcelLayer, highlightLayer],
     view: parcelMapView,
+  })
+
+  popupElement.value = document.createElement('div')
+
+  popupOverlay = new Overlay({
+    element: popupElement.value,
+    positioning: 'center-left',
+    offset: [15, 0],
+    stopEvent: true,
+    autoPan: {
+      margin: 20,
+      animation: { duration: 200 },
+    },
+  })
+
+  mapInstance.addOverlay(popupOverlay)
+
+  mapInstance.on('singleclick', (evt) => {
+    const clickedFeature = mapInstance?.forEachFeatureAtPixel(
+      evt.pixel,
+      (feat) => feat as Feature,
+      {
+        layerFilter: (layer) => layer === parcelLayer || layer === highlightLayer,
+      },
+    )
+
+    if (!clickedFeature) {
+      closeParcelPopup()
+      return
+    }
+
+    void selectParcel(clickedFeature, evt.coordinate)
   })
 })
 
+function closeParcelPopup() {
+  selectionVersion++
+  popupOverlay?.setPosition(undefined)
+  highlightSource.clear()
+  selectedParcelProps.value = null
+}
+
+async function selectParcel(feature: Feature, coordinate: Coordinate) {
+  const version = ++selectionVersion
+
+  highlightSource.clear()
+
+  if (feature.getGeometry()) {
+    highlightSource.addFeature(feature.clone())
+  }
+
+  const props = { ...feature.getProperties() }
+  delete props[feature.getGeometryName()]
+  selectedParcelProps.value = props
+
+  // only after rendering, ol knows the popup dimensions for autoPan
+  await nextTick()
+
+  if (version === selectionVersion && mapInstance) {
+    popupOverlay?.setPosition(coordinate)
+  }
+}
+
+// since there are multipel wfs reqs, this helper func briefly checks/outputs the response for
+// errors and returns the parsed XML document
+async function readWfsResponse(response: Response): Promise<Document> {
+  if (!response.ok) {
+    throw new Error(`WFS request failed: HTTP ${response.status}`)
+  }
+
+  const xmlText = await response.text()
+  const document = new DOMParser().parseFromString(xmlText, 'application/xml')
+
+  if (document.getElementsByTagName('parsererror').length > 0) {
+    throw new Error('The WFS did not return valid XML.')
+  }
+
+  const exception =
+    document.getElementsByTagNameNS('*', 'ExceptionText')[0] ??
+    document.getElementsByTagNameNS('*', 'ServiceException')[0]
+
+  if (exception) {
+    throw new Error(exception.textContent?.trim() || 'Unexpected WFS exception.')
+  }
+
+  if (document.documentElement.localName !== 'FeatureCollection') {
+    throw new Error('Unexpected response from WFS service.')
+  }
+
+  return document
+}
+
+async function zoomToParcel() {
+  if (isSearching.value) return
+
+  const term = searchQuery.value.trim()
+
+  if (!term) {
+    searchStatus.value = 'Please enter a full Parcel Identifier'
+    return
+  }
+
+  const map = mapInstance
+  if (!map) {
+    searchStatus.value = 'The map is not ready yet'
+    return
+  }
+
+  const controller = new AbortController()
+  searchController = controller
+  isSearching.value = true
+  searchStatus.value = 'Looking for submitted Parcel in Schleswig-Holstein …'
+
+  try {
+    const request = wfsFormat.writeGetFeature({
+      featureNS: 'http://repository.gdi-de.org/schemas/adv/produkt/alkis-vereinfacht/2.0',
+      featurePrefix: 'ave',
+      featureTypes: ['Flurstueck'],
+      srsName: 'urn:ogc:def:crs:EPSG::3857',
+      count: 2,
+      filter: equalTo(PARCEL_IDENTIFIER_PROPERTY, term),
+    })
+
+    const response = await fetch('/gdi-sh-alkis/WFS_SH_ALKIS_VWG_OpenGBD', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/xml' },
+      body: new XMLSerializer().serializeToString(request),
+      signal: controller.signal,
+    })
+
+    const document = await readWfsResponse(response)
+
+    const features = wfsFormat.readFeatures(document, {
+      dataProjection: 'EPSG:3857',
+      featureProjection: map.getView().getProjection(),
+    })
+
+    if (mapInstance !== map || controller.signal.aborted) return
+
+    if (features.length === 0) {
+      searchStatus.value = 'No Parcel found by given identifier.'
+      return
+    }
+
+    if (features.length > 1) {
+      searchStatus.value = 'Multiple parcels found. Please use a unique identifier.'
+      return
+    }
+
+    const feature = features[0]
+    const geometry = feature?.getGeometry()
+
+    if (!feature || !geometry) {
+      throw new Error('Given parcel has no geometry available')
+    }
+
+    map.getView().fit(geometry.getExtent(), {
+      padding: [40, 40, 40, 40],
+      maxZoom: 18,
+    })
+
+    // render new map-pos before the Popup triggers autoPan() to
+    map.renderSync()
+
+    await selectParcel(feature, getCenter(geometry.getExtent()))
+
+    searchStatus.value = ''
+  } catch (error) {
+    if (!controller.signal.aborted) {
+      console.error('Parcel Search failed:', error)
+      searchStatus.value =
+        error instanceof Error
+          ? `Parcel Search failed with exception: ${error.message}`
+          : 'Parcel Search failed'
+    }
+  } finally {
+    if (searchController === controller) {
+      searchController = null
+      isSearching.value = false
+    }
+  }
+}
+
 onUnmounted(() => {
+  searchController?.abort()
+
   if (mapInstance) {
     mapInstance.setTarget(undefined)
     mapInstance = null
@@ -83,12 +373,29 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div
-    ref="mapContainer"
-    class="map-viewport border rounded shadow-sm"
-    role="region"
-    aria-label="Schleswig Holstein parcel map"
-  />
+  <div class="parcel-locator">
+    <ParcelSearchBar
+      v-model="searchQuery"
+      :is-searching="isSearching"
+      :status="searchStatus"
+      @search="zoomToParcel"
+    />
+
+    <div
+      ref="mapContainer"
+      class="map-viewport border rounded shadow-sm"
+      role="region"
+      aria-label="Schleswig Holstein parcel map"
+    />
+
+    <Teleport v-if="popupElement" :to="popupElement">
+      <ParcelPopUpDetails
+        v-if="selectedParcelProps"
+        :properties="selectedParcelProps"
+        @close="closeParcelPopup"
+      />
+    </Teleport>
+  </div>
 </template>
 
 <style scoped>

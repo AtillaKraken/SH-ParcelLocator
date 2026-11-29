@@ -27,6 +27,11 @@ export default defineConfig({
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/bkg-wfs/, ''),
       },
+      '/gdi-sh-alkis': {
+        target: 'https://dienste.gdi-sh.de',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/gdi-sh-alkis/, ''),
+      },
     },
   },
 })
