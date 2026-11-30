@@ -40,6 +40,7 @@ let selectionVersion = 0
 
 let parcelVectorSource: VectorSource
 const searchQuery = ref('')
+const searchMode = ref<'identifier' | 'address'>('identifier')
 const searchStatus = ref('')
 const selectedParcelProps = ref<Record<string, unknown> | null>(null)
 
@@ -287,6 +288,11 @@ async function zoomToParcel() {
     return
   }
 
+  if (searchMode.value === 'address') {
+    await zoomToAddress(term, map)
+    return
+  }
+
   const controller = new AbortController()
   searchController = controller
   isSearching.value = true
@@ -362,6 +368,75 @@ async function zoomToParcel() {
   }
 }
 
+async function zoomToAddress(address: string, map: Map) {
+  const params = new URLSearchParams({
+    q: address,
+    format: 'jsonv2',
+    limit: '5',
+    countrycodes: 'de',
+    viewbox: '7.5,55.2,11.5,53.3',
+    bounded: '1',
+  })
+
+  const response = await fetch(`https://nominatim.openstreetmap.org/search?${params}`, {
+    headers: { Accept: 'application/json' },
+  })
+
+  if (!response.ok) {
+    throw new Error(`Nominatim req failed: HTTP ${response.status}`)
+  }
+
+  const results: Array<{ lat: string; lon: string }> = await response.json()
+  const result = results[0]
+
+  if (!result) {
+    searchStatus.value = 'Found no such adress in Schleswig-Holstein.'
+    return
+  }
+
+  const coordinate = fromLonLat(
+    [Number(result.lon), Number(result.lat)],
+    map.getView().getProjection(),
+  )
+  const radius = 30
+  const [x, y]: Coordinate | [number, number] = coordinate
+
+  const url =
+    '/gdi-sh-alkis/WFS_SH_ALKIS_VWG_OpenGBD' +
+    '?service=WFS&version=2.0.0&request=GetFeature' +
+    '&typeNames=ave:Flurstueck' +
+    '&srsName=urn:ogc:def:crs:EPSG::3857' +
+    `&bbox=${x - radius},${y - radius},${x + radius},${y + radius},urn:ogc:def:crs:EPSG::3857`
+
+  const wfsResponse = await fetch(url)
+  const document = await readWfsResponse(wfsResponse)
+  const features = wfsFormat.readFeatures(document, {
+    dataProjection: 'EPSG:3857',
+    featureProjection: map.getView().getProjection(),
+  })
+
+  const parcel = features.find((feature) => feature.getGeometry()?.intersectsCoordinate(coordinate))
+
+  if (!parcel) {
+    searchStatus.value = 'Address found, yet there is no parcel data available'
+    return
+  }
+
+  const geometry = parcel.getGeometry()
+  if (!geometry) {
+    throw new Error('Found parcel provided no geometry')
+  }
+
+  map.getView().fit(geometry.getExtent(), {
+    padding: [40, 40, 40, 40],
+    maxZoom: 18,
+  })
+
+  map.renderSync()
+  await selectParcel(parcel, coordinate)
+  searchStatus.value = ''
+}
+
 onUnmounted(() => {
   searchController?.abort()
 
@@ -376,6 +451,7 @@ onUnmounted(() => {
   <div class="parcel-locator">
     <ParcelSearchBar
       v-model="searchQuery"
+      v-model:mode="searchMode"
       :is-searching="isSearching"
       :status="searchStatus"
       @search="zoomToParcel"
