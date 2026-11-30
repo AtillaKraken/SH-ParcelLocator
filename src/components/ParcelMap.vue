@@ -34,6 +34,12 @@ const bkgAttribution =
 const mapContainer = ref<HTMLElement | null>(null)
 let mapInstance: Map | null = null
 
+interface AddressSuggestion {
+  label: string
+  lon: number
+  lat: number
+}
+
 const popupElement = ref<HTMLElement | null>(null)
 let popupOverlay: Overlay | null = null
 let selectionVersion = 0
@@ -277,6 +283,11 @@ async function zoomToParcel() {
 
   const term = searchQuery.value.trim()
 
+  if (searchMode.value === 'address') {
+    searchStatus.value = 'Please select an address suggestion from the list'
+    return
+  }
+
   if (!term) {
     searchStatus.value = 'Please enter a full Parcel Identifier'
     return
@@ -285,11 +296,6 @@ async function zoomToParcel() {
   const map = mapInstance
   if (!map) {
     searchStatus.value = 'The map is not ready yet'
-    return
-  }
-
-  if (searchMode.value === 'address') {
-    await zoomToAddress(term, map)
     return
   }
 
@@ -368,73 +374,75 @@ async function zoomToParcel() {
   }
 }
 
-async function zoomToAddress(address: string, map: Map) {
-  const params = new URLSearchParams({
-    q: address,
-    format: 'jsonv2',
-    limit: '5',
-    countrycodes: 'de',
-    viewbox: '7.5,55.2,11.5,53.3',
-    bounded: '1',
-  })
+async function zoomToAddress(suggestion: AddressSuggestion) {
+  const map = mapInstance
+  if (!map || isSearching.value) return
 
-  const response = await fetch(`https://nominatim.openstreetmap.org/search?${params}`, {
-    headers: { Accept: 'application/json' },
-  })
+  const controller = new AbortController()
+  searchController = controller
+  isSearching.value = true
+  searchStatus.value = `Searching Parcel for: "${suggestion.label}"`
 
-  if (!response.ok) {
-    throw new Error(`Nominatim req failed: HTTP ${response.status}`)
+  try {
+    const coordinate = fromLonLat(
+      [suggestion.lon, suggestion.lat],
+      map.getView().getProjection(),
+    )
+    const [x, y]: Coordinate | [number, number] = coordinate
+    const radius = 30
+
+    const url =
+      '/gdi-sh-alkis/WFS_SH_ALKIS_VWG_OpenGBD' +
+      '?service=WFS&version=2.0.0&request=GetFeature' +
+      '&typeNames=ave:Flurstueck' +
+      '&srsName=urn:ogc:def:crs:EPSG::3857' +
+      `&bbox=${x - radius},${y - radius},${x + radius},${y + radius},urn:ogc:def:crs:EPSG::3857`
+
+    const response = await fetch(url, { signal: controller.signal })
+    const document = await readWfsResponse(response)
+    const features = wfsFormat.readFeatures(document, {
+      dataProjection: 'EPSG:3857',
+      featureProjection: map.getView().getProjection(),
+    })
+
+    if (mapInstance !== map || controller.signal.aborted) return
+
+    const parcel = features.find((feature) =>
+      feature.getGeometry()?.intersectsCoordinate(coordinate),
+    )
+
+    if (!parcel) {
+        searchStatus.value = 'Address found, yet there is no parcel data available'
+      return
+    }
+
+    const geometry = parcel.getGeometry()
+    if (!geometry) {
+      throw new Error('Found parcel provided no geometry')
+    }
+
+    map.getView().fit(geometry.getExtent(), {
+      padding: [40, 40, 40, 40],
+      maxZoom: 18,
+    })
+
+    map.renderSync()
+    await selectParcel(parcel, coordinate)
+    searchStatus.value = ''
+  } catch (error) {
+    if (!controller.signal.aborted) {
+      console.error('Address search failed:', error)
+      searchStatus.value =
+        error instanceof Error
+          ? `Address search failed: ${error.message}`
+          : 'Address search failed'
+    }
+  } finally {
+    if (searchController === controller) {
+      searchController = null
+      isSearching.value = false
+    }
   }
-
-  const results: Array<{ lat: string; lon: string }> = await response.json()
-  const result = results[0]
-
-  if (!result) {
-    searchStatus.value = 'Found no such adress in Schleswig-Holstein.'
-    return
-  }
-
-  const coordinate = fromLonLat(
-    [Number(result.lon), Number(result.lat)],
-    map.getView().getProjection(),
-  )
-  const radius = 30
-  const [x, y]: Coordinate | [number, number] = coordinate
-
-  const url =
-    '/gdi-sh-alkis/WFS_SH_ALKIS_VWG_OpenGBD' +
-    '?service=WFS&version=2.0.0&request=GetFeature' +
-    '&typeNames=ave:Flurstueck' +
-    '&srsName=urn:ogc:def:crs:EPSG::3857' +
-    `&bbox=${x - radius},${y - radius},${x + radius},${y + radius},urn:ogc:def:crs:EPSG::3857`
-
-  const wfsResponse = await fetch(url)
-  const document = await readWfsResponse(wfsResponse)
-  const features = wfsFormat.readFeatures(document, {
-    dataProjection: 'EPSG:3857',
-    featureProjection: map.getView().getProjection(),
-  })
-
-  const parcel = features.find((feature) => feature.getGeometry()?.intersectsCoordinate(coordinate))
-
-  if (!parcel) {
-    searchStatus.value = 'Address found, yet there is no parcel data available'
-    return
-  }
-
-  const geometry = parcel.getGeometry()
-  if (!geometry) {
-    throw new Error('Found parcel provided no geometry')
-  }
-
-  map.getView().fit(geometry.getExtent(), {
-    padding: [40, 40, 40, 40],
-    maxZoom: 18,
-  })
-
-  map.renderSync()
-  await selectParcel(parcel, coordinate)
-  searchStatus.value = ''
 }
 
 onUnmounted(() => {
@@ -455,6 +463,7 @@ onUnmounted(() => {
       :is-searching="isSearching"
       :status="searchStatus"
       @search="zoomToParcel"
+      @select-address="zoomToAddress"
     />
 
     <div
