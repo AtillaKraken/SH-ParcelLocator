@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { useUserSettingsStore } from '@/stores/userSettings.ts'
+import { useUserSettingsStore } from '@/stores/userSettings'
 const userSettingsStore = useUserSettingsStore()
 </script>
 
 <template>
   <BButton
     :variant="userSettingsStore.isDarkMode ? 'outline-light' : 'outline-dark'"
-    size="sm"
+    :aria-label="userSettingsStore.isDarkMode ? 'activate Light mode' : 'activate Dark mode'"
     @click="userSettingsStore.toggleTheme()"
   >
     {{ userSettingsStore.isDarkMode ? '🌝️ Light Mode' : '🌚 Dark Mode' }}
