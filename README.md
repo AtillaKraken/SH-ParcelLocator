@@ -2,26 +2,17 @@
 
 This template should help get you started developing with Vue 3 in Vite.
 
-## Recommended IDE Setup
+## CARTO© API Key Setup
+Per default, the project utilizes the GIS Raster Data from CARTO, containing both, a light as well as a dark themed mode map variant. However, an API Key is required to load valid data, said API Key can be requested [>here<](https://carto.com/basemaps/apikey/). 
 
-[VS Code](https://code.visualstudio.com/) + [Vue (Official)](https://marketplace.visualstudio.com/items?itemName=Vue.volar) (and disable Vetur).
+**NOTE: In case you're a Reviewer/Lecturer, you can simply utilize the API Key provided by me**
 
-## Recommended Browser Setup
+### Setup the API Key via Environment Variable
+In the repository's root, create a new file `.env.local` and include the following line: 
 
-- Chromium-based browsers (Chrome, Edge, Brave, etc.):
-  - [Vue.js devtools](https://chromewebstore.google.com/detail/vuejs-devtools/nhdogjmejiglipccpnnnanhbledajbpd)
-  - [Turn on Custom Object Formatter in Chrome DevTools](http://bit.ly/object-formatters)
-- Firefox:
-  - [Vue.js devtools](https://addons.mozilla.org/en-US/firefox/addon/vue-js-devtools/)
-  - [Turn on Custom Object Formatter in Firefox DevTools](https://fxdx.dev/firefox-devtools-custom-object-formatters/)
+``VITE_CARTO_API_KEY= {your carto api key}``
 
-## Type Support for `.vue` Imports in TS
-
-TypeScript cannot handle type information for `.vue` imports by default, so we replace the `tsc` CLI with `vue-tsc` for type checking. In editors, we need [Volar](https://marketplace.visualstudio.com/items?itemName=Vue.volar) to make the TypeScript language service aware of `.vue` types.
-
-## Customize configuration
-
-See [Vite Configuration Reference](https://vite.dev/config/).
+Gets utilized by [ParcelMap.vue](https://github.com/AtillaKraken/SH-ParcelLocator/blob/daa85042c869d73de4d83f07376861f6866c7b8b/src/components/ParcelMap.vue#L89)
 
 ## Project Setup
 
