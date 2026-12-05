@@ -2,6 +2,9 @@
 import { ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import ChangeThemeButton from './ChangeThemeButton.vue'
+import { useUserSettingsStore } from '@/stores/userSettings'
+
+const userSettings = useUserSettingsStore()
 
 const route = useRoute()
 const menuOpen = ref(false)
@@ -54,8 +57,17 @@ function closeMenuWithEscape() {
             </li>
           </ul>
 
-          <div class="py-2 py-md-0">
+          <div class="d-flex flex-wrap gap-2 py-2 py-md-0">
             <ChangeThemeButton />
+
+            <button
+              type="button"
+              class="btn btn-outline-secondary"
+              :aria-pressed="userSettings.highContrast"
+              @click="userSettings.toggleHighContrast()"
+            >
+              High contrast: {{ userSettings.highContrast ? 'on' : 'off' }}
+            </button>
           </div>
         </div>
       </div>

@@ -101,8 +101,9 @@ async function loadSuggestions(term: string) {
           .replace(/[–—]/g, '-')
           .replace(/\s+/g, '')
 
-        return feature.properties.countrycode?.toLowerCase() === 'de' &&
-          state === 'schleswig-holstein'
+        return (
+          feature.properties.countrycode?.toLowerCase() === 'de' && state === 'schleswig-holstein'
+        )
       })
       .map((feature) => ({
         label: formatAddress(feature.properties),
@@ -130,27 +131,27 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <form class="mb-2" role="search" @submit.prevent="emit('search')">
+  <form role="search" @submit.prevent="emit('search')">
     <div class="input-group">
-    <select v-model="mode" class="form-select mb-2" aria-label="Search mode selection">
-      <option value="identifier">Parcel Identifier</option>
-      <option value="address">Address</option>
-    </select>
+      <select v-model="mode" class="form-select mb-2" aria-label="Search mode selection">
+        <option value="identifier">Parcel Identifier</option>
+        <option value="address">Address</option>
+      </select>
 
-    <div class="position-relative">
-      <div class="input-group">
-        <input
-          v-model="query"
-          class="form-control"
-          type="text"
-          :aria-label="mode === 'identifier' ? 'Parcel Identifier' : 'Address'"
-          :placeholder="mode === 'identifier' ? 'Full Parcel Identifier...' : 'Full Address...'"
-        />
-        <button class="btn btn-primary" type="submit" :disabled="props.isSearching">
-          {{ props.isSearching ? 'Searching …' : 'Search' }}
-        </button>
+      <div class="position-relative">
+        <div class="input-group">
+          <input
+            v-model="query"
+            class="form-control"
+            type="text"
+            :aria-label="mode === 'identifier' ? 'Parcel Identifier' : 'Address'"
+            :placeholder="mode === 'identifier' ? 'Full Parcel Identifier...' : 'Full Address...'"
+          />
+          <button class="btn btn-primary" type="submit" :disabled="props.isSearching">
+            {{ props.isSearching ? 'Searching …' : 'Search' }}
+          </button>
+        </div>
       </div>
-    </div>
 
       <ul
         v-if="suggestions.length"

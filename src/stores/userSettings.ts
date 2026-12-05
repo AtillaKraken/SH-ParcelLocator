@@ -24,9 +24,31 @@ export const useUserSettingsStore = defineStore('usersettings', () => {
     { immediate: true }, // set attribute in App-mount
   )
 
+  // HIGH CONTRAST MODE FOR HIGHER USABILITY:
+
+  const savedHighContrast = localStorage.getItem('highContrast')
+
+  const highContrast = ref(
+    savedHighContrast === null
+      ? window.matchMedia('(prefers-contrast: more)').matches
+      : savedHighContrast === 'true',
+  )
+
+  function toggleHighContrast() {
+    highContrast.value = !highContrast.value
+  }
+
+  watch(highContrast, (value) => {
+    localStorage.setItem('highContrast', String(value))
+  })
+
+
+
   return {
     theme,
     isDarkMode,
     toggleTheme,
+    highContrast,
+    toggleHighContrast,
   }
 })

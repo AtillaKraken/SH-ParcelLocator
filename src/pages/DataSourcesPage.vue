@@ -1,9 +1,10 @@
+<script setup lang="ts"></script>
 <template>
   <div class="container py-4">
     <h1 class="h3">Data Sources and Licenses</h1>
 
     <section class="mt-4">
-      <h2 class="h5">Base Map</h2>
+      <h2 class="h5">Base Map (Fallback)</h2>
       <p>
         © OpenStreetMap contributors.
         <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
@@ -46,7 +47,8 @@
     <section class="mt-4">
       <h2 class="h5">Address Search</h2>
       <p>
-        As a alternative to Nomnatim, the address search and (more significantly) the address suggestions are provided by
+        As a alternative to Nomnatim, the address search and (more significantly) the address
+        suggestions are provided by
         <a href="https://photon.komoot.io/" target="_blank" rel="noopener noreferrer"> Photon </a>
         using data from ©
         <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
@@ -54,5 +56,15 @@
         >.
       </p>
     </section>
+    <h2 class="h5">Light/Dark Base Map</h2>
+
+    <p>
+      ©
+      <a href="https://carto.com/attributions" target="_blank" rel="noopener noreferrer">CARTO </a>,
+      using ©
+      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
+        OpenStreetMap contributors </a
+      >.
+    </p>
   </div>
 </template>

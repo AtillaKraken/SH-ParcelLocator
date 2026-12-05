@@ -1,6 +1,6 @@
 <!-- src/components/ParcelMap.vue -->
 <script setup lang="ts">
-import { nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import Map from 'ol/Map'
 import View from 'ol/View'
 import TileLayer from 'ol/layer/Tile'
@@ -20,6 +20,11 @@ import { getCenter } from 'ol/extent'
 import type { Coordinate } from 'ol/coordinate'
 import ParcelSearchBar from './ParcelSearchBar.vue'
 import ParcelPopUpDetails from './ParcelPopUpDetails.vue'
+import XYZ from 'ol/source/XYZ'
+import { useUserSettingsStore } from '@/stores/userSettings'
+import MapZoomIndicator from '@/components/MapZoomIndicator.vue'
+
+const userSettings = useUserSettingsStore()
 
 // SPACIAL DATA SOURCE ATTRIBUTIONS:
 const alkisAttribution =
@@ -51,6 +56,11 @@ const searchStatus = ref('')
 const selectedParcelProps = ref<Record<string, unknown> | null>(null)
 
 const MIN_PARCEL_ZOOM = 14
+
+// ZOOM LEVEL TRACKING (UPDATED HERE, THE GETS PASSED TO THE COMPONENT)
+const currentZoom = ref(0)
+let stopZoomTracking: (() => void) | undefined
+
 const PARCEL_IDENTIFIER_PROPERTY = 'ave:flstkennz'
 
 const highlightSource = new VectorSource({
@@ -59,15 +69,6 @@ const highlightSource = new VectorSource({
 
 const highlightLayer = new VectorLayer({
   source: highlightSource,
-  style: new Style({
-    stroke: new Stroke({
-      color: '#f97316',
-      width: 4,
-    }),
-    fill: new Fill({
-      color: 'rgba(249, 115, 22, 0.35)',
-    }),
-  }),
 })
 
 const gmlFormat = new GML32({
@@ -83,6 +84,59 @@ const wfsFormat = new WFS({
 const isSearching = ref(false)
 let searchController: AbortController | null = null
 
+// USE DEFAULT OSM AS FALLBACK IF API-KEY FOR CARTO DOES NOT RETURN VALID TILES:
+const osmSource = new OSM()
+const cartoApiKey = import.meta.env.VITE_CARTO_API_KEY?.trim()
+
+const cartoUnavailable = ref(!cartoApiKey)
+
+const cartoAttributions = [
+  '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>',
+  '© <a href="https://carto.com/attributions" target="_blank" rel="noopener noreferrer">CARTO</a>',
+]
+
+function createCartoSource(style: 'voyager' | 'dark_all'): XYZ | null {
+  if (!cartoApiKey) return null
+
+  const path = style === 'voyager' ? 'rastertiles/voyager' : 'dark_all'
+
+  return new XYZ({
+    url: `https://basemaps.cartocdn.com/${path}/{z}/{x}/{y}.png?key=${encodeURIComponent(cartoApiKey)}`,
+    maxZoom: 18,
+    attributions: cartoAttributions,
+    attributionsCollapsible: false,
+  })
+}
+
+const lightSource = createCartoSource('voyager')
+const darkSource = createCartoSource('dark_all')
+
+const baseLayer = new TileLayer({
+  source: osmSource,
+})
+
+function updateBaseLayer() {
+  const cartoSource = userSettings.isDarkMode ? darkSource : lightSource
+
+  baseLayer.setSource(cartoUnavailable.value || !cartoSource ? osmSource : cartoSource)
+}
+
+function handleCartoError(source: XYZ) {
+  // do not transmit error of previously active Source:
+  if (baseLayer.getSource() !== source || cartoUnavailable.value) return
+
+  console.warn('CARTO tiles could not be loaded; using OpenStreetMap instead.')
+  cartoUnavailable.value = true
+  updateBaseLayer()
+}
+
+lightSource?.on('tileloaderror', () => handleCartoError(lightSource))
+darkSource?.on('tileloaderror', () => handleCartoError(darkSource))
+
+watch(() => userSettings.isDarkMode, updateBaseLayer)
+
+updateBaseLayer()
+
 onMounted(() => {
   if (!mapContainer.value) {
     return
@@ -91,8 +145,17 @@ onMounted(() => {
   // MASTER PARCEL-MAP PROCESSING:
   const parcelMapView = new View({
     center: fromLonLat([10.1228, 54.2233]), // SH centrally displayed in MapView
-    zoom: 7.4,
+    zoom: 8.1,
   })
+
+  const updateZoom = () => {
+    const zoom = parcelMapView.getZoom()
+    if (zoom !== undefined) currentZoom.value = zoom
+  }
+
+  updateZoom()
+  parcelMapView.on('change:resolution', updateZoom)
+  stopZoomTracking = () => parcelMapView.un('change:resolution', updateZoom)
 
   // MY PARCEL LAYER (WFS ave:Flurstueck):
   parcelVectorSource = new VectorSource({
@@ -137,19 +200,6 @@ onMounted(() => {
   const parcelLayer = new VectorLayer({
     source: parcelVectorSource,
     minZoom: MIN_PARCEL_ZOOM,
-    style: new Style({
-      stroke: new Stroke({
-        color: '#1d4ed8',
-        width: 1.5,
-      }),
-      fill: new Fill({
-        color: 'rgba(29, 78, 216, 0.08)',
-      }),
-    }),
-  })
-
-  const baseLayer = new TileLayer({
-    source: new OSM(),
   })
 
   // SCHLESWIG HOLSTEIN BORDER PROCESSING:
@@ -172,13 +222,6 @@ onMounted(() => {
   const schleswigHolsteinLayer = new VectorLayer({
     // outline Bundesland #1
     source: wfsSource,
-    style: new Style({
-      stroke: new Stroke({
-        color: '#b91c1c',
-        width: 2.5,
-        lineDash: [8, 4],
-      }),
-    }),
   })
 
   // MAP FINALIZED
@@ -218,6 +261,101 @@ onMounted(() => {
     }
 
     void selectParcel(clickedFeature, evt.coordinate)
+  })
+
+  // MAP STYLING CONSIDERING USER SETTINGS (DARK MODE & HIGH CONTRAST)
+  function updateLayerStyles() {
+    const dark = userSettings.isDarkMode
+    const highContrast = userSettings.highContrast
+
+    if (highContrast) {
+      // doubled high-contrast stroke
+      const haloColor = dark ? '#000000' : '#ffffff'
+      const lineColor = dark ? '#ffffff' : '#000000'
+
+      parcelLayer.setStyle([
+        new Style({
+          stroke: new Stroke({ color: haloColor, width: 3.5 }),
+          fill: new Fill({
+            color: dark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(0, 0, 0, 0.10)',
+          }),
+          zIndex: 1,
+        }),
+        new Style({
+          stroke: new Stroke({ color: lineColor, width: 1.5 }),
+          zIndex: 2,
+        }),
+      ])
+
+      schleswigHolsteinLayer.setStyle([
+        new Style({
+          stroke: new Stroke({
+            color: haloColor,
+            width: 4.5,
+            lineDash: [8, 4],
+          }),
+          zIndex: 1,
+        }),
+        new Style({
+          stroke: new Stroke({
+            color: lineColor,
+            width: 2.5,
+            lineDash: [8, 4],
+          }),
+          zIndex: 2,
+        }),
+      ])
+
+      highlightLayer.setStyle([
+        new Style({
+          stroke: new Stroke({ color: '#000000', width: 5 }),
+          fill: new Fill({ color: 'rgba(255, 255, 0, 0.35)' }),
+          zIndex: 1,
+        }),
+        new Style({
+          stroke: new Stroke({ color: '#ffff00', width: 3 }),
+          zIndex: 2,
+        }),
+      ])
+
+      return
+    }
+
+    // STYLING FOR DEFAULT CONTRAST (COLORWISE LEANING TOWARDS THE ©CARTO VOYAGER/DARK_ALL BASEMAPS / LESS VISUALLY BUSY, LESS VISUAL FRICTION)
+    parcelLayer.setStyle(
+      new Style({
+        stroke: new Stroke({
+          color: dark ? 'rgba(182, 182, 182, 0.1)' : 'rgba(64, 92, 120, 0.15)',
+          width: 2,
+        }),
+        fill: new Fill({
+          color: dark ? 'rgb(128 128 128 / 0.08)' : 'rgba(29, 78, 216, 0.03)',
+        }),
+      }),
+    )
+
+    schleswigHolsteinLayer.setStyle(
+      new Style({
+        stroke: new Stroke({
+          color: dark ? 'rgba(255, 233, 165, 0.35)' : 'rgba(64, 92, 120, 0.35)',
+          width: 3.5,
+          lineDash: [8, 4],
+        }),
+      }),
+    )
+
+    highlightLayer.setStyle(
+      new Style({
+        stroke: new Stroke({ color: '#fbdb98', width: 4 }),
+        fill: new Fill({
+          color: dark ? 'rgba(255, 233, 165, 0.1)' : 'rgba(251, 219, 152, 0.4)',
+        }),
+      }),
+    )
+  }
+
+  watch(() => [userSettings.isDarkMode, userSettings.highContrast], updateLayerStyles, {
+    immediate: true,
   })
 })
 
@@ -384,10 +522,7 @@ async function zoomToAddress(suggestion: AddressSuggestion) {
   searchStatus.value = `Searching Parcel for: "${suggestion.label}"`
 
   try {
-    const coordinate = fromLonLat(
-      [suggestion.lon, suggestion.lat],
-      map.getView().getProjection(),
-    )
+    const coordinate = fromLonLat([suggestion.lon, suggestion.lat], map.getView().getProjection())
     const [x, y]: Coordinate | [number, number] = coordinate
     const radius = 30
 
@@ -412,7 +547,7 @@ async function zoomToAddress(suggestion: AddressSuggestion) {
     )
 
     if (!parcel) {
-        searchStatus.value = 'Address found, yet there is no parcel data available'
+      searchStatus.value = 'Address found, yet there is no parcel data available'
       return
     }
 
@@ -433,9 +568,7 @@ async function zoomToAddress(suggestion: AddressSuggestion) {
     if (!controller.signal.aborted) {
       console.error('Address search failed:', error)
       searchStatus.value =
-        error instanceof Error
-          ? `Address search failed: ${error.message}`
-          : 'Address search failed'
+        error instanceof Error ? `Address search failed: ${error.message}` : 'Address search failed'
     }
   } finally {
     if (searchController === controller) {
@@ -447,6 +580,7 @@ async function zoomToAddress(suggestion: AddressSuggestion) {
 
 onUnmounted(() => {
   searchController?.abort()
+  stopZoomTracking?.()
 
   if (mapInstance) {
     mapInstance.setTarget(undefined)
@@ -456,22 +590,27 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="parcel-locator">
-    <ParcelSearchBar
-      v-model="searchQuery"
-      v-model:mode="searchMode"
-      :is-searching="isSearching"
-      :status="searchStatus"
-      @search="zoomToParcel"
-      @select-address="zoomToAddress"
-    />
-
+  <div class="parcel-locator position-relative">
     <div
       ref="mapContainer"
+      tabindex="0"
       class="map-viewport border rounded shadow-sm"
       role="region"
       aria-label="Schleswig Holstein parcel map"
     />
+    <div class="search-overlay card shadow">
+      <div class="card-body p-2">
+        <ParcelSearchBar
+          v-model="searchQuery"
+          v-model:mode="searchMode"
+          :is-searching="isSearching"
+          :status="searchStatus"
+          @search="zoomToParcel"
+          @select-address="zoomToAddress"
+        />
+      </div>
+    </div>
+    <MapZoomIndicator :zoom="currentZoom" :parcel-zoom="MIN_PARCEL_ZOOM" />
 
     <Teleport v-if="popupElement" :to="popupElement">
       <ParcelPopUpDetails
@@ -486,7 +625,15 @@ onUnmounted(() => {
 <style scoped>
 .map-viewport {
   width: 100%;
-  height: 55vh;
-  min-height: 350px;
+  height: 80vh;
+  min-height: 500px;
+}
+
+.search-overlay {
+  position: absolute;
+  z-index: 2;
+  top: 0.75rem;
+  right: 0.75rem;
+  width: min(30rem, calc(100% - 5rem));
 }
 </style>
