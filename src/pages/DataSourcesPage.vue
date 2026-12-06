@@ -5,42 +5,53 @@
 
     <section class="mt-4">
       <h2 class="h5">Base Map (Fallback)</h2>
-      <p>
-        © OpenStreetMap contributors.
-        <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
-          Urheberrecht und Lizenz
-        </a>
-      </p>
+      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
+        OpenStreetMap contributors </a
+      >.
     </section>
 
     <section class="mt-4">
-      <h2 class="h5">Parcel Data</h2>
+      <h2 class="h5">Parcel Data (ALKIS)</h2>
       <p>
-        © GeoBasis-DE/LVermGeo SH/
+        Source:
+        <a
+          href="https://opendata.schleswig-holstein.de/dataset/alkis-schleswig-holstein-ohne-eigentumerangaben"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Schleswig-Holstein ALKIS WFS – Flurstücke </a
+        >. © GeoBasis-DE/LVermGeo SH. Licensed under
         <a
           href="https://creativecommons.org/licenses/by/4.0/"
           target="_blank"
           rel="noopener noreferrer"
         >
-          CC BY 4.0
-        </a>
+          CC BY 4.0 </a
+        >.
       </p>
     </section>
 
     <section class="mt-4">
-      <h2 class="h5">Schleswig-Holstein Land/Sea Borders</h2>
+      <h2 class="h5">Schleswig-Holstein Boundary (VG250)</h2>
       <p>
-        © BKG (Bundesamt für Kartographie und Geodäsie),
+        Source:
+        <a
+          href="https://gdz.bkg.bund.de/index.php/default/wfs-verwaltungsgebiete-1-250-000-stand-01-01-wfs-vg250.html"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          BKG VG250 WFS </a
+        >. © BKG (2026). Licensed under
         <a href="https://www.govdata.de/dl-de/by-2-0" target="_blank" rel="noopener noreferrer">
-          dl-de/by-2-0 </a
+          Data licence Germany – attribution – version 2.0 </a
         >.
         <a
           href="https://sg.geodatenzentrum.de/web_public/gdz/datenquellen/datenquellen_vg_nuts.pdf"
           target="_blank"
           rel="noopener noreferrer"
         >
-          Datenquellen
-        </a>
+          Supplementary data-source information </a
+        >.
       </p>
     </section>
 
