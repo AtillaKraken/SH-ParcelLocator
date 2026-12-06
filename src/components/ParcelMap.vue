@@ -84,10 +84,9 @@ const wfsFormat = new WFS({
 const isSearching = ref(false)
 let searchController: AbortController | null = null
 
-// USE DEFAULT OSM AS FALLBACK IF API-KEY FOR CARTO DOES NOT RETURN VALID TILES:
+// USE DEFAULT OSM AS FALLBACK IF API-KEY FOR CARTO DOES NOT EXIST OR CARTO IS UNAVAILABLE
 const osmSource = new OSM()
-const cartoApiKey = import.meta.env.VITE_CARTO_API_KEY?.trim()
-
+const cartoApiKey = import.meta.env.VITE_CARTO_API_KEY?.trim() || ''
 const cartoUnavailable = ref(!cartoApiKey)
 
 const cartoAttributions = [
@@ -610,6 +609,10 @@ onUnmounted(() => {
         />
       </div>
     </div>
+    <div v-if="cartoUnavailable" class="alert alert-warning small carto-warning" role="status">
+      CARTO is either not rightfully configured or unavailable at the moment. Open Street Map gets
+      displayed as Fallback
+    </div>
     <MapZoomIndicator :zoom="currentZoom" :parcel-zoom="MIN_PARCEL_ZOOM" />
 
     <Teleport v-if="popupElement" :to="popupElement">
@@ -635,5 +638,13 @@ onUnmounted(() => {
   top: 0.75rem;
   right: 0.75rem;
   width: min(30rem, calc(100% - 5rem));
+}
+
+.carto-warning {
+  position: absolute;
+  z-index: 3;
+  bottom: 5rem;
+  left: 0.75rem;
+  max-width: min(28rem, calc(100% - 1.5rem));
 }
 </style>
